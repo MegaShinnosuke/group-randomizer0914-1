@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>グループ分けツール</title>
+
+  <!-- PWA設定 -->
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#000000">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="グループ分けツール">
+
+  <style>
+    /* 基本 */
+    :root {
+      --modal-bg: #111; /* モーダル背景色（暗め） */
+      --input-bg: #0f0f0f;
+      --muted: #ccc;
+      --accent: #d32f2f;
+    }
+    html,body{
+      height:100%;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "メイリオ", sans-serif;
+      padding: 15px;
+      background: #000; /* 背景を黒 */
+      color: #fff;      /* テキスト白 */
+      -webkit-font-smoothing:antialiased;
+    }
+    h1 {
+      text-align: center;
+      font-size: 1.8em;
+      margin-bottom: 10px;
+      color: #fff;
+    }
+    p {
+      text-align: center;
+      font-size: 0.9em;
+      color: var(--muted);
+      margin-bottom: 15px;
+    }
+    textarea {
+      display: none; /* 既存のUIは残すが非表示 */
+    }
+    button {
+      display: block;
+      width: 100%;
+      padding: 12px;
+      margin: 10px 0;
+      font-size: 16px;
+      background: linear-gradient(135deg, var(--accent), #b71c1c); /* 赤系 */
+      color: white;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+      transition: transform 0.1s ease, box-shadow 0.1s ease;
+    }
+    button:hover {
+      transform: scale(1.02);
+      box-shadow: 0 4px 10px rgba(255, 0, 0, 0.5);
+    }
+    #result {
+      white-space: pre-wrap;
+      background-color: #111; /* 黒背景に馴染むダークグレー */
+      color: #fff;
+      padding: 15px;
+      border: 1px solid #444;
+      border-radius: 10px;
+      margin-top: 20px;
+      font-family: "Courier New", monospace;
+      font-size: 15px;
+      box-shadow: 0 2px 8px rgba(255, 0, 0, 0.2);
+      max-height: 300px;
+      overflow-y: auto;
+    }
+    /* 2列グリッド */
+    #nameGrid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .nameItem {
+      display: flex;
+      align-items: center;
+      padding: 6px 10px;
+      border: 1px solid #444;
+      border-radius: 6px;
+      background: #111;
+      color: #fff;
+      cursor: pointer;
+    }
+    .nameItem.selected {
+      background: linear-gradient(180deg, #3a3f4a, #2b2f38);
+      border: 1px solid #444;
+      color: #fff;
+    }
+    .nameItem input {
+      margin-right: 8px;
+    }
+    @media (max-width: 600px) {
+      h1 {
+        font-size: 1.5em;
+      }
+      button {
+        font-size: 15px;
+        padding: 10px;
+      }
+    }
+
+    /* ===== モーダル（見切れ対策含む） ===== */
+    /* オーバーレイはスクロール可能にして上寄せ（キーボードや小さい画面で見切れない） */
+    #modalOverlay {
+      display: none;                 /* 'flex' で表示 */
+      position: fixed;
+      inset: 0;                      /* top/right/bottom/left = 0 */
+      background: rgba(0,0,0,0.7);
+      display: flex;
+      justify-content: center;       /* 水平中央 */
+      align-items: flex-start;       /* 上寄せ（中央固定だと見切れやすい） */
+      overflow-y: auto;              /* 縦スクロール許可 */
+      -webkit-overflow-scrolling: touch;
+      padding: calc(env(safe-area-inset-top, 20px) + 12px) 16px calc(env(safe-area-inset-bottom, 20px) + 20px);
+      box-sizing: border-box;
+    }
+
+    /* モーダル本体は上部に余白を取り、幅は最大400px */
+    #modal {
+      background: var(--modal-bg);
+      padding: 18px;
+      border-radius: 12px;
+      width: 100%;
+      max-width: 400px;
+      margin: 24px 0;               /* 上下に余白。overlay のスクロールで見切れを回避 */
+      box-shadow: 0 8px 30px rgba(0,0,0,0.6);
+      box-sizing: border-box;
+      overflow: visible;            /* 内部要素の角丸切れ防止 */
+    }
+
+    #modal h2 {
+      margin: 0 0 12px 0;
+      font-size: 1.2em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: #fff;
+    }
+
+    /* 入力欄 — 高さ・padding・line-height を明示（見切れないように） */
+    #modal input {
+      width: 100%;
+      box-sizing: border-box;
+      height: 48px;                 /* 安定した高さ */
+      padding: 10px 12px;
+      margin: 8px 0;
+      border-radius: 8px;
+      border: 1px solid #333;
+      background: var(--input-bg);
+      color: #fff;
+      font-size: 16px;              /* ズーム防止 */
+      line-height: 1.2;
+      outline: none;
+    }
+    #modal input::placeholder {
+      color: #9a9a9a;
+      opacity: 1;
+    }
+
+    /* インフォテキスト */
+    #modal .info {
+      font-size: 0.95em;
+      color: var(--muted);
+      margin-top: 6px;
+      display:flex;
+      align-items:center;
+      gap:6px;
+    }
+
+    /* ボタン群 */
+    #modal .actions {
+      display: flex;
+      gap: 12px;
+      margin-top: 16px;
+    }
+    #modal .actions button {
+      flex: 1;
+      padding: 12px 8px;
+      border-radius: 8px;
+      font-size: 15px;
+      border: none;
+      cursor: pointer;
+    }
+    /* 左：キャンセル（グレー）、右：登録（赤） */
+    #modal .actions button.cancel {
+      background: #333;
+      color: #fff;
+      box-shadow: none;
+    }
+    #modal .actions button.cancel:hover {
+      background: #2a2a2a;
+    }
+    #modal .actions button.submit {
+      background: var(--accent);
+      color: #fff;
+      box-shadow: none;
+    }
+    #modal .actions button.submit:hover {
+      background: #b71c1c;
+    }
+  </style>
+</head>
+<body>
+  <h1>グループ分けツール</h1>
+  <p>チェックを入れた人だけでグループ分けできます（出力時に「ちゃん」が付きます）</p>
+
+  <button onclick="openModal()">👤 ＋新規登録</button>
+
+  <!-- 固定名簿を表示するグリッド -->
+  <div id="nameGrid"></div>
+  
+  <button onclick="makeGroups()">👻 グループ作成</button>
+  <button onclick="resetResult()">🗑 履歴リセット</button>
+  <button onclick="copyResult()">✔️ 結果をコピー</button>
+
+  <div id="result"></div>
+
+  <!-- モーダル -->
+  <div id="modalOverlay" aria-hidden="true">
+    <div id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <h2 id="modalTitle">🆕 メンバー登録</h2>
+      <input type="text" id="newDisplay" placeholder="表示名を入力" autocomplete="off" />
+      <input type="text" id="newOutput" placeholder="出力名を入力" autocomplete="off" />
+      <div class="info">🗣 出力時には自動で「ちゃん」が付くよ</div>
+      <div class="actions">
+        <button class="cancel" onclick="closeModal()">キャンセル</button>
+        <button class="submit" onclick="addMember()">登録する</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* --- メンバー一覧（既存そのまま） --- */
+    let members = [
+      { display: "Hei", output: "へいちゃん" },
+      { display: "sabaris", output: "さばちゃん" },
+      { display: "Lapis", output: "ラピちゃん" },
+      { display: "TAMA", output: "たまちゃん" },
+      { display: "しばじろう", output: "しばちゃん" },
+      { display: "しろ子", output: "しろちゃん" },
+      { display: "サクヤ", output: "わんわんサクちゃん" },
+      { display: "すい", output: "すいちゃん" },
+      { display: "たい", output: "たいちゃん" },
+      { display: "たかこっこ", output: "たかちゃん" },
+      { display: "ぬーえ", output: "ぬえちゃん" },
+      { display: "まみみ", output: "まみちゃん" },
+      { display: "まめしばぁぁぁ", output: "まめちゃん" },
+      { display: "み～こ", output: "み～ちゃん" },
+      { display: "めがむー", output: "めがちゃん" },
+      { display: "ももんが", output: "ももちゃん" },
+      { display: "りあ", output: "りあちゃん" },
+      { display: "アイリーン", output: "アイちゃん" },
+      { display: "コロボックル", output: "コロちゃん" },
+      { display: "ディ・マリア大佐", output: "ベジータちゃん" },
+      { display: "ミズキ", output: "ミズちゃん" },
+      { display: "メメノア", output: "メメちゃん" },
+      { display: "茶々", output: "ちゃちゃちゃん" },
+      { display: "Ren", output: "レンちゃん" },
+      { display: "シンノスケ", output: "しんちゃん" },
+      { display: "Echidna", output: "エキちゃん" },
+      { display: "カイ", output: "カイちゃん" },
+    ];
+
+    /* 保存／読込（localStorage） */
+    function saveMembers() {
+      try { localStorage.setItem("members", JSON.stringify(members)); } catch(e){}
+    }
+    function loadMembers() {
+      const data = localStorage.getItem("members");
+      if (data) members = JSON.parse(data);
+      renderGrid();
+    }
+
+    /* グリッド描画 */
+    function renderGrid() {
+      const grid = document.getElementById("nameGrid");
+      grid.innerHTML = "";
+      members.forEach((m, idx) => {
+        const item = document.createElement("div");
+        item.className = "nameItem";
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.id = "chk" + idx;
+        const label = document.createElement("label");
+        label.setAttribute("for", "chk" + idx);
+        label.textContent = m.display;
+
+        checkbox.addEventListener("change", () => {
+          item.classList.toggle("selected", checkbox.checked);
+        });
+
+        item.appendChild(checkbox);
+        item.appendChild(label);
+        grid.appendChild(item);
+      });
+    }
+
+    /* モーダル操作 */
+    const overlay = document.getElementById("modalOverlay");
+    function openModal() {
+      overlay.style.display = "flex";
+      overlay.setAttribute('aria-hidden','false');
+      // 少し遅延して最初の入力にフォーカス（キーボード時の挙動安定のため）
+      setTimeout(()=> {
+        const el = document.getElementById("newDisplay");
+        if(el) el.focus();
+      }, 120);
+    }
+    function closeModal() {
+      overlay.style.display = "none";
+      overlay.setAttribute('aria-hidden','true');
+      // 入力クリア
+      document.getElementById("newDisplay").value = "";
+      document.getElementById("newOutput").value = "";
+    }
+
+    function addMember() {
+      const displayInput = document.getElementById("newDisplay").value.trim();
+      const outputInput = document.getElementById("newOutput").value.trim();
+      if (!displayInput || !outputInput) return;
+      members.push({ display: displayInput, output: outputInput + "ちゃん" });
+      saveMembers();
+      renderGrid();
+      closeModal();
+    }
+
+    /* フォーカス時に要素を中央寄せ（キーボードで隠れないように） */
+    document.querySelectorAll('#modal input').forEach(input => {
+      input.addEventListener('focus', () => {
+        // 少し遅れてスクロール（iOSのキーボード表示に合わせる）
+        setTimeout(() => {
+          input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 300);
+      });
+    });
+
+    /* グループ分けロジック（既存を保持） */
+    let historyLog = {};
+
+    function makeGroups() {
+      const checkedMembers = [];
+      members.forEach((m, idx) => {
+        const cb = document.getElementById("chk" + idx);
+        if (cb && cb.checked) checkedMembers.push(m.output);
+      });
+
+      if (checkedMembers.length === 0) return;
+
+      for (let i = checkedMembers.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [checkedMembers[i], checkedMembers[j]] = [checkedMembers[j], checkedMembers[i]];
+      }
+
+      const groupSizes = [];
+      let remaining = checkedMembers.length;
+      while (remaining > 0) {
+        if (remaining === 13) groupSizes.push(4, 3, 3, 3), (remaining = 0);
+        else if (remaining === 10) groupSizes.push(4, 3, 3), (remaining = 0);
+        else if (remaining === 9) groupSizes.push(3, 3, 3), (remaining = 0);
+        else if (remaining === 7) groupSizes.push(4, 3), (remaining = 0);
+        else if (remaining === 6) groupSizes.push(3, 3), (remaining = 0);
+        else if (remaining === 5) groupSizes.push(3, 2), (remaining = 0);
+        else if (remaining >= 4) groupSizes.push(4), (remaining -= 4);
+        else groupSizes.push(remaining), (remaining = 0);
+      }
+
+      const groups = [];
+      let index = 0;
+      for (let size of groupSizes) {
+        groups.push(checkedMembers.slice(index, index + size));
+        index += size;
+      }
+
+      const groupLabels = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+      const now = new Date();
+      const dateStr =
+        now.toLocaleDateString("ja-JP", {
+          year: "2-digit",
+          month: "2-digit",
+          day: "2-digit",
+        }) +
+        " " +
+        now.toTimeString().slice(0, 5);
+
+      const stars = "☆☆☆☆☆☆☆☆☆☆☆☆☆☆☆☆☆☆☆";
+      let output = stars + "\n";
+      output += `${dateStr} 時点\n※左の人から貼っていこー！\n\n`;
+
+      groups.forEach((group, i) => {
+        const label = `ｸﾞﾙｰﾌﾟ${groupLabels[i]}（${group.length}人）：`;
+        output += `${label}${group.join("、")}\n-------------------------------\n`;
+      });
+
+      output += "\n" + stars;
+
+      document.getElementById("result").innerText = output;
+
+      for (let group of groups) {
+        for (let member of group) {
+          if (!historyLog[member]) historyLog[member] = new Set();
+          group.forEach((other) => {
+            if (other !== member) historyLog[member].add(other);
+          });
+        }
+      }
+    }
+
+    function resetResult() {
+      document.getElementById("result").innerText = "";
+      historyLog = {};
+    }
+
+    function copyResult() {
+      const text = document.getElementById("result").innerText;
+      navigator.clipboard.writeText(text).then(
+        () => alert("結果をコピーしました！"),
+        (err) => alert("コピーに失敗しました: " + err)
+      );
+    }
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('service-worker.js')
+        .then(() => console.log("Service Worker registered"))
+        .catch(()=>{});
+    }
+
+    /* ページ読み込み時 */
+    loadMembers();
+  </script>
+</body>
+</html>
